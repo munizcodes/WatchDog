@@ -37,16 +37,6 @@ def health():
     return jsonify(ok=True)
 
 
-@app.get("/api/targets/<int:target_id>/history")
-@requires_auth
-def history(target_id):
-    db.get_or_404(TargetURL, target_id)
-    rows = Measurement.query.filter_by(target_id=target_id).order_by(Measurement.id.desc()).limit(100).all()
-    return jsonify([dict(checked_at=r.checked_at.isoformat()+"Z", status=r.status,
-                         elapsed_ms=r.elapsed_ms, ok=r.status is not None and 200 <= r.status < 400)
-                    for r in rows])
-
-
 # Create tables if they don't exist
 with app.app_context():
     db.create_all()
@@ -75,6 +65,16 @@ def requires_auth(f):
 # ─────────────────────────────────────────────
 # Helper: compute stats for the stats bar
 # ─────────────────────────────────────────────
+@app.get("/api/targets/<int:target_id>/history")
+@requires_auth
+def history(target_id):
+    db.get_or_404(TargetURL, target_id)
+    rows = Measurement.query.filter_by(target_id=target_id).order_by(Measurement.id.desc()).limit(100).all()
+    return jsonify([dict(checked_at=r.checked_at.isoformat()+"Z", status=r.status,
+                         elapsed_ms=r.elapsed_ms, ok=r.status is not None and 200 <= r.status < 400)
+                    for r in rows])
+
+
 def _get_stats_context():
     """Return template context dict with target counts."""
     all_targets = TargetURL.query.all()
@@ -169,3 +169,4 @@ def toggle_target(target_id):
 
 if __name__ == '__main__':
     app.run(host='0.0.0.0', port=5000, debug=False)
+
