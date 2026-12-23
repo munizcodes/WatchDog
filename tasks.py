@@ -1,5 +1,7 @@
 import os
-from curl_cffi import requests
+import requests
+from time import monotonic
+from app import Measurement
 from celery import Celery
 from celery.schedules import crontab
 from app import app, db, TargetURL
@@ -32,7 +34,7 @@ def queue_due_pings():
             if target.last_pinged_at is None or now >= (target.last_pinged_at + timedelta(minutes=target.interval_minutes)):
                 
                 # Send it to the worker queue
-                ping_url.delay(target.url)
+                ping_url.delay(target.id)
                 
                 # Update the timestamp immediately so it doesn't get queued again next minute
                 target.last_pinged_at = now
@@ -42,15 +44,24 @@ def queue_due_pings():
         db.session.commit()
         return f"Queued {queued_count} URLs for pinging."
 
-@celery.task(bind=True, max_retries=3)
-def ping_url(self, url):
-    """The actual worker task that makes the HTTP request."""
-    try:
-        # Timeout is critical. Never let a worker hang forever on a dead proxy.
-        response = requests.get(url, timeout=10, impersonate="chrome")
-        print(f"[SUCCESS] Pinged {url} - Status: {response.status_code}")
-        return response.status_code
-    except requests.exceptions.RequestException as exc:
-        print(f"[FAILED] Could not reach {url}. Retrying...")
-        # If the request fails, tell Celery to put it back in the queue
-        raise self.retry(exc=exc, countdown=15)
+@celery.task
+def ping_url(target_id):
+    with app.app_context():
+        target = db.session.get(TargetURL, target_id)
+        if not target or not target.is_active:
+            return
+        url = target.url
+        db.session.remove()
+        started = monotonic()
+        status = None
+        try:
+            with requests.get(url, timeout=10, stream=True, allow_redirects=False) as response:
+                status = response.status_code
+        except requests.RequestException:
+            pass
+        elapsed = round((monotonic() - started) * 1000)
+        if db.session.get(TargetURL, target_id, with_for_update=True):
+            db.session.add(Measurement(target_id=target_id, checked_at=datetime.utcnow(),
+                                       status=status, elapsed_ms=elapsed))
+            db.session.commit()
+        return status

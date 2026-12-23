@@ -22,6 +22,31 @@ class TargetURL(db.Model):
     is_active = db.Column(db.Boolean, default=True)
     last_pinged_at = db.Column(db.DateTime, default=None)
 
+class Measurement(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    target_id = db.Column(db.Integer, db.ForeignKey("target_url.id", ondelete="CASCADE"), nullable=False)
+    checked_at = db.Column(db.DateTime, nullable=False)
+    status = db.Column(db.Integer)
+    elapsed_ms = db.Column(db.Integer, nullable=False)
+    __table_args__ = (db.Index("by_target_time", "target_id", "id"),)
+
+
+@app.get("/health")
+def health():
+    db.session.execute(db.text("SELECT 1"))
+    return jsonify(ok=True)
+
+
+@app.get("/api/targets/<int:target_id>/history")
+@requires_auth
+def history(target_id):
+    db.get_or_404(TargetURL, target_id)
+    rows = Measurement.query.filter_by(target_id=target_id).order_by(Measurement.id.desc()).limit(100).all()
+    return jsonify([dict(checked_at=r.checked_at.isoformat()+"Z", status=r.status,
+                         elapsed_ms=r.elapsed_ms, ok=r.status is not None and 200 <= r.status < 400)
+                    for r in rows])
+
+
 # Create tables if they don't exist
 with app.app_context():
     db.create_all()
@@ -81,6 +106,14 @@ def add_target_ui():
     url = request.form.get('url')
     interval = request.form.get('interval_minutes', 5)
     
+    from urllib.parse import urlsplit
+    try:
+        parsed = urlsplit(url or "")
+        if (parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username is not None
+                or len(url) > 255 or not 1 <= int(interval) <= 1440):
+            return "URL ou intervalo inválido", 400
+    except ValueError:
+        return "Dados inválidos", 400
     if url:
         new_target = TargetURL(url=url, interval_minutes=int(interval))
         db.session.add(new_target)
@@ -135,4 +168,4 @@ def toggle_target(target_id):
     
 
 if __name__ == '__main__':
-    app.run(host='0.0.0.0', port=5000, debug=True)
+    app.run(host='0.0.0.0', port=5000, debug=False)
