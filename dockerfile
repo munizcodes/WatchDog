@@ -1,20 +1,7 @@
-# Use a lightweight Python image
-FROM python:3.13
-
-# Set the working directory inside the container
+FROM python:3.13-slim
 WORKDIR /app
-
-# Prevent Python from writing .pyc files and buffer stdout
-ENV PYTHONDONTWRITEBYTECODE=1
-ENV PYTHONUNBUFFERED=1
-
-# Install dependencies
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 COPY requirements.txt .
-RUN pip install -r requirements.txt
-
-# Copy the rest of your application code
+RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
-
-EXPOSE 5000
-
-CMD ["python", "app.py"]
+CMD ["python","-m","flask","--app","app","run","--host=0.0.0.0"]
