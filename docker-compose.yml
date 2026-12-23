@@ -1,59 +1,48 @@
-version: '3.8'
-
+name: watchdog-muniz
+x-app: &app
+  image: watchdog-muniz:local
+  build:
+    context: .
+    dockerfile: dockerfile
+  environment: &env
+    DATABASE_URL: postgresql://watchdog:${POSTGRES_PASSWORD:?}@db/watchdog
+    CELERY_BROKER_URL: redis://redis:6379/0
 services:
-  # 1. The Message Broker
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: watchdog
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    volumes: [data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U watchdog -h localhost"]
+      interval: 3s
+      retries: 20
   redis:
-    image: redis
-    ports:
-      - "6379:6379"
-
-  # 2. The Web Server
+    image: redis:7-alpine
   web:
-    build: .
-    command: python app.py
-    ports:
-      - "5000:5000"
+    <<: *app
     environment:
-      - CELERY_BROKER_URL=redis://redis:6379/0
-      - DATABASE_URL=${DATABASE_URL}
-      - ADMIN_USER=${ADMIN_USER}
-      - ADMIN_PASS=${ADMIN_PASS}
+      <<: *env
+      ADMIN_USER: ${ADMIN_USER:?}
+      ADMIN_PASS: ${ADMIN_PASS:?}
+    ports: ["127.0.0.1:5080:5000"]
     depends_on:
-      - redis
-
-  # 3. The Execution Engine
+      db: {condition: service_healthy}
+      redis: {condition: service_started}
+    healthcheck:
+      test: ["CMD","python","-c","import socket; socket.create_connection(('localhost',5000),2)"]
+      interval: 4s
+      retries: 15
   worker:
-    build: .
+    <<: *app
     command: celery -A tasks.celery worker --pool=solo --loglevel=info
-    environment:
-      - CELERY_BROKER_URL=redis://redis:6379/0
-      - DATABASE_URL=${DATABASE_URL}
     depends_on:
-      - redis
-
-  # 4. The Scheduler
+      web: {condition: service_healthy}
   beat:
-    build: .
+    <<: *app
     command: celery -A tasks.celery beat --loglevel=info
-    environment:
-      - CELERY_BROKER_URL=redis://redis:6379/0
-      - DATABASE_URL=${DATABASE_URL}
     depends_on:
-      - redis
-  
-  # 5. The Reverse Proxy
-  nginx:
-    image: nginx:latest
-    ports:
-      - "8080:80"
-    volumes:
-      - ./nginx.conf:/etc/nginx/nginx.conf:ro
-    depends_on:
-      - web
-  
-  # 6. The Secure Tunnel
-  cloudflare:
-    image: cloudflare/cloudflared:latest
-    command: tunnel --no-autoupdate --url http://nginx:80
-    depends_on:
-      - nginx
+      web: {condition: service_healthy}
+volumes:
+  data:
