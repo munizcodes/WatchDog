@@ -6,3 +6,4 @@ Flask-SQLAlchemy
 curl_cffi
 requests
 python-dotenv
+packaging
