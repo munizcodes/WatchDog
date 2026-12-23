@@ -5,7 +5,7 @@ x-app: &app
     context: .
     dockerfile: dockerfile
   environment: &env
-    DATABASE_URL: postgresql://watchdog:${POSTGRES_PASSWORD:?}@db/watchdog
+    DATABASE_URL: postgresql+psycopg2://watchdog:${POSTGRES_PASSWORD:?}@db/watchdog
     CELERY_BROKER_URL: redis://redis:6379/0
 services:
   db:
@@ -46,3 +46,4 @@ services:
       web: {condition: service_healthy}
 volumes:
   data:
+
