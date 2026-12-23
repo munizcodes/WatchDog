@@ -1,0 +1,33 @@
+<section style="margin:0 0 28px;padding:20px;background:#101b30;border:1px solid #30435e;border-radius:14px;color:#edf5ff">
+  <h2 style="font-weight:700;font-size:18px">Histórico HTTP</h2>
+  <p style="font-size:13px;color:#aec1da">Até 100 medições por endereço · Sucesso HTTP 200–399 · Atualização a cada 15 s</p>
+  {% for target in targets %}
+  <details data-history="{{ target.id }}" style="margin-top:16px">
+    <summary style="cursor:pointer;overflow-wrap:anywhere">{{ target.url }} · <strong>Consultando…</strong></summary>
+    <ol style="max-height:190px;overflow:auto;font:13px/2 monospace"></ol>
+  </details>
+  {% else %}<p class="mt-4">Cadastre um endereço para iniciar as medições.</p>{% endfor %}
+</section>
+<script>
+async function refreshHistory(box) {
+  const label = box.querySelector('strong');
+  try {
+    const response = await fetch('/api/targets/' + box.dataset.history + '/history');
+    if (response.status === 404) return box.remove();
+    if (!response.ok) throw Error();
+    const rows = await response.json();
+    const last = rows[0];
+    const describe = r => (r.status ? 'HTTP ' + r.status : 'Sem resposta') + ' · ' + r.elapsed_ms + ' ms';
+    label.textContent = last ? describe(last) + ' · ' + rows.filter(r => r.ok).length + '/' + rows.length + ' com sucesso' : 'Aguardando primeira medição';
+    label.style.color = !last ? '#b6cbe4' : last.ok ? '#5eead4' : '#fda4af';
+    box.querySelector('ol').replaceChildren(...rows.map(r => {
+      const item = document.createElement('li');
+      item.textContent = new Date(r.checked_at).toLocaleString('pt-BR') + ' · ' + describe(r);
+      return item;
+    }));
+  } catch { label.textContent = 'Histórico indisponível'; }
+}
+function refreshAll() { document.querySelectorAll('[data-history]').forEach(refreshHistory); }
+refreshAll();
+setInterval(refreshAll, 15000);
+</script>
